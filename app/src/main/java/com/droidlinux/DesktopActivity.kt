@@ -22,7 +22,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import java.io.File
+import android.widget.Toast
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.concurrent.thread
@@ -42,7 +42,9 @@ class DesktopActivity : Activity() {
         val id = intent.getStringExtra("id") ?: prefs.getString("last", null)
         val d = Catalog.all.firstOrNull { it.id == id }
         val mgr = LinuxManager(this)
-        if (d == null || !mgr.isInstalled(d)) {
+        val cfg = if (d != null) mgr.config(d) else null
+        if (d == null || cfg == null) {
+            Toast.makeText(this, "Primero instala y configura una distro", Toast.LENGTH_LONG).show()
             startActivity(Intent(this, MainActivity::class.java))
             finish()
             return
@@ -80,7 +82,6 @@ class DesktopActivity : Activity() {
             settings.domStorageEnabled = true
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) {
-                    // El WebView no soporta pantalla completa de noVNC: ocultar ese botón
                     view.evaluateJavascript(
                         "var b=document.getElementById('noVNC_fullscreen_button');" +
                             "if(b){b.style.display='none';}", null
@@ -89,7 +90,6 @@ class DesktopActivity : Activity() {
             }
         }
 
-        // Menú flotante
         fun btn(label: String, onClick: () -> Unit) = Button(me).apply {
             text = label
             setOnClickListener { onClick() }
@@ -128,7 +128,6 @@ class DesktopActivity : Activity() {
         setContentView(root)
         goImmersive()
 
-        // Al salir el teclado, reducir el área para que no tape el escritorio
         root.viewTreeObserver.addOnGlobalLayoutListener {
             val r = Rect()
             root.getWindowVisibleDisplayFrame(r)
@@ -139,10 +138,9 @@ class DesktopActivity : Activity() {
         }
 
         val (w, h) = screenGeometry()
-        thread { runDesktop(mgr, d, w, h) }
+        thread { runDesktop(mgr, d, cfg, w, h) }
     }
 
-    /** Tamaño del escritorio con la misma proporción que la pantalla (horizontal). */
     private fun screenGeometry(): Pair<Int, Int> {
         val m = DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -202,35 +200,11 @@ class DesktopActivity : Activity() {
             if (logScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE
     }
 
-    private fun runDesktop(mgr: LinuxManager, d: Distro, w: Int, h: Int) {
-        val baseMarker = File(mgr.dir(d), ".desktop_ok")
-        val appsMarker = File(mgr.dir(d), ".apps_ok")
-
-        if (!baseMarker.exists()) {
-            say("Instalando escritorio (puede tardar varios minutos)...\n")
-            val p = mgr.start(d, listOf("-c", DesktopScripts.install(d.id)))
-            pump(p)
-            if (p.waitFor() != 0) {
-                say("\nFalló la instalación. Revisa el log de arriba.\n")
-                return
-            }
-            baseMarker.writeText("ok")
-        }
-
-        if (!appsMarker.exists()) {
-            say("\nInstalando aplicaciones (Firefox y editor de texto)...\n")
-            val p = mgr.start(d, listOf("-c", DesktopScripts.apps(d.id)))
-            pump(p)
-            if (p.waitFor() == 0) {
-                appsMarker.writeText("ok")
-            } else {
-                say("\nNo se pudieron instalar las apps. Se abre el escritorio igual.\n")
-            }
-        }
-
+    private fun runDesktop(mgr: LinuxManager, d: Distro, cfg: DistroConfig, w: Int, h: Int) {
         bridge.start()
-        say("\nIniciando escritorio ${w}x$h...\n")
-        val proc = mgr.start(d, listOf("-c", DesktopScripts.start(w, h)))
+        say("Iniciando ${cfg.de} (${cfg.user}) ${w}x$h...\n")
+        val script = DesktopScripts.start(w, h, DesktopCatalog.byId(cfg.de), cfg.user)
+        val proc = mgr.start(d, listOf("-c", script))
         desktop = proc
         thread { pump(proc) }
 
