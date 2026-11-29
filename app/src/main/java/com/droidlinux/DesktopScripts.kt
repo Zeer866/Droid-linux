@@ -8,7 +8,7 @@ object DesktopScripts {
             val pk = when (de.id) {
                 "lxqt" -> "lxqt-desktop openbox"
                 "mate" -> "mate-desktop-environment"
-                "lite" -> "openbox lxpanel pcmanfm lxterminal"
+                "lite" -> "openbox xfce4-panel pcmanfm lxterminal"
                 else -> "xfce4 xfce4-terminal"
             }
             return "apk update && apk add $pk tigervnc dbus dbus-x11 xkbcomp " +
@@ -17,7 +17,7 @@ object DesktopScripts {
         val pk = when (de.id) {
             "lxqt" -> "lxqt-core openbox qterminal"
             "mate" -> "mate-desktop-environment-core mate-terminal"
-            "lite" -> "openbox lxpanel pcmanfm lxterminal"
+            "lite" -> "openbox xfce4-panel pcmanfm lxterminal"
             else -> "xfce4 xfce4-terminal"
         }
         return "export DEBIAN_FRONTEND=noninteractive; apt-get update && " +
