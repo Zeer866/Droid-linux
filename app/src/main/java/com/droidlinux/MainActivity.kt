@@ -1,9 +1,12 @@
 package com.droidlinux
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.ArrayAdapter
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -25,6 +28,10 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply { text = "Droid Linux"; textSize = 26f })
         status = TextView(this).apply { text = "Toca una distro para instalar o abrir" }
         root.addView(status)
+        root.addView(Button(this).apply {
+            text = "Usar como launcher principal"
+            setOnClickListener { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+        })
         list = ListView(this)
         root.addView(list)
         setContentView(root)
@@ -44,7 +51,14 @@ class MainActivity : Activity() {
 
     private fun onDistro(d: Distro) {
         if (mgr.isInstalled(d)) {
-            startActivity(Intent(this, TerminalActivity::class.java).putExtra("id", d.id))
+            AlertDialog.Builder(this)
+                .setTitle(d.name)
+                .setItems(arrayOf("Terminal", "Escritorio (XFCE)")) { _, which ->
+                    val cls = if (which == 0) TerminalActivity::class.java
+                    else DesktopActivity::class.java
+                    startActivity(Intent(this, cls).putExtra("id", d.id))
+                }
+                .show()
             return
         }
         thread {
