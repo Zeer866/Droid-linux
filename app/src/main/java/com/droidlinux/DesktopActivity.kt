@@ -9,8 +9,6 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
-import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -22,36 +20,24 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
-import java.net.InetSocketAddress
-import java.net.Socket
-import kotlin.concurrent.thread
 
 class DesktopActivity : Activity() {
-    private var desktop: Process? = null
     private lateinit var log: TextView
     private lateinit var logScroll: ScrollView
     private lateinit var web: WebView
     private lateinit var panel: LinearLayout
-    private val bridge by lazy { VncBridge(this) }
     private var keyboardOpen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences("droid", MODE_PRIVATE)
-        val id = intent.getStringExtra("id") ?: prefs.getString("last", null)
-        val d = Catalog.all.firstOrNull { it.id == id }
-        val mgr = LinuxManager(this)
-        val cfg = if (d != null) mgr.config(d) else null
-        if (d == null || cfg == null) {
-            Toast.makeText(this, "Primero instala y configura una distro", Toast.LENGTH_LONG).show()
-            startActivity(Intent(this, MainActivity::class.java))
+        if (!SessionService.ready) {
+            val i = Intent(this, HomeActivity::class.java)
+            intent.getStringExtra("id")?.let { i.putExtra("id", it) }
+            startActivity(i)
             finish()
             return
         }
-        prefs.edit().putString("last", d.id).apply()
 
-        // Horizontal (quita esta línea si quieres que gire libremente)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         if (Build.VERSION.SDK_INT >= 28) {
@@ -70,12 +56,12 @@ class DesktopActivity : Activity() {
             setPadding(24, 24, 24, 24)
         }
         logScroll = ScrollView(this).apply {
+            visibility = View.GONE
             setBackgroundColor(Color.parseColor("#222222"))
             addView(log)
         }
 
         web = WebView(this).apply {
-            visibility = View.GONE
             isFocusableInTouchMode = true
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
             settings.javaScriptEnabled = true
@@ -100,17 +86,20 @@ class DesktopActivity : Activity() {
             setBackgroundColor(Color.parseColor("#DD222222"))
             setPadding(8, 8, 8, 8)
         }
-        panel.addView(btn("☰ Distros") { startActivity(Intent(me, MainActivity::class.java)) })
         panel.addView(btn("Tienda") {
-            startActivity(Intent(me, AppsActivity::class.java).putExtra("id", d.id))
+            startActivity(Intent(me, AppsActivity::class.java).putExtra("id", intent.getStringExtra("id")))
         })
-        panel.addView(btn("Launcher") { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) })
         panel.addView(btn("Log") { toggleLog() })
+        panel.addView(btn("Detener Linux") {
+            SessionService.stop(me)
+            finish()
+        })
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             addView(btn("⌨") { toggleKeyboard() }.apply { alpha = 0.7f })
+            addView(btn("🏠") { finish() }.apply { alpha = 0.7f })
             addView(btn("☰") {
                 panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
             }.apply { alpha = 0.7f })
@@ -140,21 +129,11 @@ class DesktopActivity : Activity() {
             if (root.paddingBottom != pad) root.setPadding(0, 0, 0, pad)
         }
 
-        val (w, h) = screenGeometry()
-        thread { runDesktop(mgr, d, cfg, w, h) }
-    }
-
-    private fun screenGeometry(): Pair<Int, Int> {
-        val m = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        windowManager.defaultDisplay.getRealMetrics(m)
-        var w = maxOf(m.widthPixels, m.heightPixels).toDouble()
-        var h = minOf(m.widthPixels, m.heightPixels).toDouble()
-        if (w > 1024) {
-            h = h * 1024 / w
-            w = 1024.0
-        }
-        return Pair((w.toInt() / 8) * 8, (h.toInt() / 2) * 2)
+        web.loadUrl(
+            "http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale" +
+                "&quality=5&compression=1" +
+                "&host=127.0.0.1&port=6080&path=websockify"
+        )
     }
 
     private fun goImmersive() {
@@ -175,7 +154,6 @@ class DesktopActivity : Activity() {
     }
 
     private fun showKeyboard() {
-        if (web.visibility != View.VISIBLE) return
         web.requestFocus()
         web.evaluateJavascript(
             "var k=document.getElementById('noVNC_keyboardinput'); if(k){k.focus();}", null
@@ -199,70 +177,16 @@ class DesktopActivity : Activity() {
     }
 
     private fun toggleLog() {
-        logScroll.visibility =
-            if (logScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-    }
-
-    private fun runDesktop(mgr: LinuxManager, d: Distro, cfg: DistroConfig, w: Int, h: Int) {
-        try {
-            bridge.start()
-            say("Iniciando ${cfg.de} (${cfg.user}) ${w}x$h...\n")
-            val script = DesktopScripts.start(w, h, DesktopCatalog.byId(cfg.de), cfg.user)
-            val proc = mgr.start(d, listOf("-c", script))
-            desktop = proc
-            thread { pump(proc) }
-
-            repeat(90) {
-                if (portOpen(5901)) {
-                    Thread.sleep(2000)
-                    runOnUiThread { showDesktop() }
-                    return
-                }
-                Thread.sleep(1000)
-            }
-            say("\nEl escritorio no abrió el puerto 5901.\n")
-        } catch (e: Exception) {
-            say("\nError: ${e.message}\n")
+        if (logScroll.visibility == View.VISIBLE) {
+            logScroll.visibility = View.GONE
+        } else {
+            log.text = SessionService.log.toString()
+            logScroll.visibility = View.VISIBLE
+            logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
         }
     }
 
-    private fun showDesktop() {
-        web.visibility = View.VISIBLE
-        logScroll.visibility = View.GONE
-        web.loadUrl(
-            "http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale" +
-                "&quality=5&compression=1" +
-                "&host=127.0.0.1&port=6080&path=websockify"
-        )
-    }
-
-    private fun portOpen(port: Int): Boolean = try {
-        Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 500) }
-        true
-    } catch (_: Exception) { false }
-
-    private fun pump(p: Process) {
-        try {
-            val r = p.inputStream.bufferedReader()
-            val buf = CharArray(2048)
-            while (true) {
-                val n = r.read(buf)
-                if (n < 0) break
-                say(String(buf, 0, n))
-            }
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun say(s: String) = runOnUiThread {
-        log.append(s)
-        if (log.length() > 20000) log.text = log.text.takeLast(10000)
-        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
-    }
-
-    override fun onDestroy() {
-        desktop?.destroy()
-        bridge.stop()
-        super.onDestroy()
+    override fun onBackPressed() {
+        finish()
     }
 }
