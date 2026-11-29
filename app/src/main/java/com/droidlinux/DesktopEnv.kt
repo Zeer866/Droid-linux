@@ -16,6 +16,14 @@ printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<channel name="xfwm4" ve
 exec dbus-launch --exit-with-session sh -c 'xfsettingsd & xfwm4 --compositor=off & xfdesktop & xfce4-panel --disable-wm-check & wait'
 """
 
+    // Droid Lite: solo Openbox con las ventanas maximizadas. Sin panel ni escritorio:
+    // la pantalla de inicio la pone la app (HomeActivity).
+    private val liteSession = """
+mkdir -p ~/.config/openbox
+printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<openbox_config xmlns="http://openbox.org/3.4/rc">' '<applications>' '<application class="*">' '<maximized>yes</maximized>' '</application>' '</applications>' '</openbox_config>' > ~/.config/openbox/rc.xml
+exec dbus-launch --exit-with-session openbox
+"""
+
     val all = listOf(
         DesktopEnv(
             "xfce", "XFCE", "≈ 0.7 GB",
@@ -34,10 +42,9 @@ exec dbus-launch --exit-with-session sh -c 'xfsettingsd & xfwm4 --compositor=off
         ),
         DesktopEnv(
             "lite", "Droid Lite (Openbox)", "Más ligero · ≈ 0.3 GB",
-            "El que menos RAM y espacio gasta: Openbox, panel de XFCE y gestor de archivos. " +
-                "Ideal si tu teléfono va justo. Combínalo con Alpine.",
-            false,
-            "exec dbus-launch --exit-with-session sh -c 'openbox & pcmanfm --desktop & xfce4-panel --disable-wm-check & wait'"
+            "Sin barra de escritorio: las apps se abren a pantalla completa " +
+                "desde la pantalla de inicio de DroidLinux. Lo que menos gasta.",
+            false, liteSession
         )
     )
 
