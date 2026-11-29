@@ -16,6 +16,7 @@ class MainActivity : Activity() {
     private lateinit var mgr: LinuxManager
     private lateinit var status: TextView
     private lateinit var list: ListView
+    private lateinit var compatBtn: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,11 +33,25 @@ class MainActivity : Activity() {
             text = "Usar como launcher principal"
             setOnClickListener { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
         })
+        compatBtn = Button(this).apply {
+            setOnClickListener {
+                val p = getSharedPreferences("droid", MODE_PRIVATE)
+                p.edit().putBoolean("compat", !p.getBoolean("compat", false)).apply()
+                updateCompat()
+            }
+        }
+        root.addView(compatBtn)
+        updateCompat()
         list = ListView(this)
         root.addView(list)
         setContentView(root)
 
         list.setOnItemClickListener { _, _, pos, _ -> onDistro(Catalog.all[pos]) }
+    }
+
+    private fun updateCompat() {
+        val on = getSharedPreferences("droid", MODE_PRIVATE).getBoolean("compat", false)
+        compatBtn.text = "Modo compatible (más lento): " + if (on) "ON" else "OFF"
     }
 
     override fun onResume() {
