@@ -138,7 +138,7 @@ class AppsActivity : Activity() {
     }
 
     private fun row(d: Distro, rootfs: File, app: AppItem): View {
-        val reason = AppStore.reason(app, d.id)
+        val reason = AppStore.reason(app, d.base)
         val installed = reason == null && AppStore.isInstalled(rootfs, app)
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -166,7 +166,7 @@ class AppsActivity : Activity() {
             c.addView(Button(this).apply {
                 text = if (installed) "Quitar" else "Instalar"
                 setOnClickListener {
-                    val s = AppStore.script(app, d.id, installed)
+                    val s = AppStore.script(app, d.base, installed)
                     if (s != null) {
                         runScript((if (installed) "Quitando " else "Instalando ") + app.name, s)
                     }
@@ -182,13 +182,13 @@ class AppsActivity : Activity() {
             hint = "ej: htop nano"
             isSingleLine = true
         }
-        val tool = if (d.id == "alpine") "apk" else "apt"
+        val tool = if (d.base == "alpine") "apk" else "apt"
         AlertDialog.Builder(this)
             .setTitle("Instalar paquetes")
             .setMessage("Nombres separados por espacios (se instalan con $tool).")
             .setView(et)
             .setPositiveButton("Instalar") { _, _ ->
-                val s = AppStore.customScript(d.id, et.text.toString())
+                val s = AppStore.customScript(d.base, et.text.toString())
                 if (s == null) {
                     Toast.makeText(this, "Nombre de paquete no válido", Toast.LENGTH_LONG).show()
                 } else {
