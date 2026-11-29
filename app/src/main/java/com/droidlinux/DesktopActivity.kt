@@ -2,6 +2,7 @@ package com.droidlinux
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.provider.Settings
@@ -49,18 +50,37 @@ class DesktopActivity : Activity() {
                 text = "Launcher"
                 setOnClickListener { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
             })
+            addView(Button(me).apply {
+                text = "Log"
+                setOnClickListener { toggleLog() }
+            })
         }
-        log = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 11f }
-        logScroll = ScrollView(this).apply { addView(log) }
+        log = TextView(this).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = 11f
+            setTextColor(Color.WHITE)
+        }
+        logScroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#222222"))
+            addView(log)
+        }
         web = WebView(this).apply {
             visibility = View.GONE
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String?) {
+                    // El WebView no soporta pantalla completa: ocultar ese botón
+                    view.evaluateJavascript(
+                        "var b=document.getElementById('noVNC_fullscreen_button');" +
+                            "if(b){b.style.display='none';}", null
+                    )
+                }
+            }
         }
         val frame = FrameLayout(this).apply {
-            addView(logScroll)
             addView(web)
+            addView(logScroll)
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -72,9 +92,20 @@ class DesktopActivity : Activity() {
         thread { runDesktop(mgr, d) }
     }
 
+    private fun toggleLog() {
+        if (logScroll.visibility == View.VISIBLE && web.visibility == View.VISIBLE) {
+            logScroll.visibility = View.GONE
+        } else {
+            logScroll.visibility = View.VISIBLE
+            logScroll.bringToFront()
+        }
+    }
+
     private fun runDesktop(mgr: LinuxManager, d: Distro) {
-        val marker = File(mgr.dir(d), ".desktop_ok")
-        if (!marker.exists()) {
+        val baseMarker = File(mgr.dir(d), ".desktop_ok")
+        val appsMarker = File(mgr.dir(d), ".apps_ok")
+
+        if (!baseMarker.exists()) {
             say("Instalando escritorio (puede tardar varios minutos)...\n")
             val p = mgr.start(d, listOf("-c", DesktopScripts.install(d.id)))
             pump(p)
@@ -82,8 +113,20 @@ class DesktopActivity : Activity() {
                 say("\nFalló la instalación. Revisa el log de arriba.\n")
                 return
             }
-            marker.writeText("ok")
+            baseMarker.writeText("ok")
         }
+
+        if (!appsMarker.exists()) {
+            say("\nInstalando aplicaciones (Firefox y editor de texto)...\n")
+            val p = mgr.start(d, listOf("-c", DesktopScripts.apps(d.id)))
+            pump(p)
+            if (p.waitFor() == 0) {
+                appsMarker.writeText("ok")
+            } else {
+                say("\nNo se pudieron instalar las apps. Se abre el escritorio igual.\n")
+            }
+        }
+
         bridge.start()
         say("\nIniciando escritorio...\n")
         val proc = mgr.start(d, listOf("-c", DesktopScripts.START))
@@ -92,7 +135,7 @@ class DesktopActivity : Activity() {
 
         repeat(90) {
             if (portOpen(5901)) {
-                Thread.sleep(4000)
+                Thread.sleep(3000)
                 runOnUiThread { showDesktop() }
                 return
             }
@@ -102,8 +145,8 @@ class DesktopActivity : Activity() {
     }
 
     private fun showDesktop() {
-        logScroll.visibility = View.GONE
         web.visibility = View.VISIBLE
+        logScroll.visibility = View.GONE
         web.loadUrl(
             "http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale" +
                 "&host=127.0.0.1&port=6080&path=websockify"
