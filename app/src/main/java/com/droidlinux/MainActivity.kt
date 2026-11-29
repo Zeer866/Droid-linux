@@ -10,11 +10,9 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
-import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     private lateinit var mgr: LinuxManager
-    private lateinit var status: TextView
     private lateinit var list: ListView
     private lateinit var compatBtn: Button
 
@@ -27,8 +25,7 @@ class MainActivity : Activity() {
             setPadding(32, 96, 32, 32)
         }
         root.addView(TextView(this).apply { text = "Droid Linux"; textSize = 26f })
-        status = TextView(this).apply { text = "Toca una distro para instalar o abrir" }
-        root.addView(status)
+        root.addView(TextView(this).apply { text = "Toca una distro para instalar o abrir" })
         root.addView(Button(this).apply {
             text = "Usar como launcher principal"
             setOnClickListener { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
@@ -60,29 +57,51 @@ class MainActivity : Activity() {
     }
 
     private fun refresh() {
-        val items = Catalog.all.map { (if (mgr.isInstalled(it)) "✓ " else "⬇ ") + it.name }
+        val items = Catalog.all.map {
+            val mark = when {
+                mgr.config(it) != null -> "✓ "
+                mgr.isInstalled(it) -> "⚠ "
+                else -> "⬇ "
+            }
+            mark + it.name
+        }
         list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items)
     }
 
+    private fun openSetup(d: Distro) {
+        startActivity(Intent(this, SetupActivity::class.java).putExtra("id", d.id))
+    }
+
     private fun onDistro(d: Distro) {
-        if (mgr.isInstalled(d)) {
-            AlertDialog.Builder(this)
-                .setTitle(d.name)
-                .setItems(arrayOf("Terminal", "Escritorio (XFCE)")) { _, which ->
-                    val cls = if (which == 0) TerminalActivity::class.java
-                    else DesktopActivity::class.java
-                    startActivity(Intent(this, cls).putExtra("id", d.id))
-                }
-                .show()
+        if (!mgr.isInstalled(d)) {
+            openSetup(d)
             return
         }
-        thread {
-            try {
-                mgr.install(d) { msg -> runOnUiThread { status.text = msg } }
-                runOnUiThread { refresh() }
-            } catch (e: Exception) {
-                runOnUiThread { status.text = "Error: ${e.message}" }
-            }
+        val cfg = mgr.config(d)
+        if (cfg != null) {
+            AlertDialog.Builder(this)
+                .setTitle("${d.name} · ${cfg.user}")
+                .setItems(arrayOf("Terminal", "Escritorio", "Reinstalar (borra todo)")) { _, which ->
+                    when (which) {
+                        0 -> startActivity(
+                            Intent(this, TerminalActivity::class.java).putExtra("id", d.id)
+                        )
+                        1 -> startActivity(
+                            Intent(this, DesktopActivity::class.java).putExtra("id", d.id)
+                        )
+                        else -> openSetup(d)
+                    }
+                }
+                .show()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("${d.name} (sin configurar)")
+                .setItems(arrayOf("Terminal (root)", "Configurar con el asistente (reinstala)")) { _, which ->
+                    if (which == 0) startActivity(
+                        Intent(this, TerminalActivity::class.java).putExtra("id", d.id)
+                    ) else openSetup(d)
+                }
+                .show()
         }
     }
 }
