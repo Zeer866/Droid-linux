@@ -7,6 +7,7 @@ import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
@@ -21,10 +22,18 @@ class VncBridge(
 
     fun start() {
         if (server != null) return
-        server = ServerSocket(port, 50, InetAddress.getByName("127.0.0.1"))
+        val ss = try {
+            ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 50)
+            }
+        } catch (_: Exception) {
+            return
+        }
+        server = ss
         thread(isDaemon = true) {
             while (true) {
-                val s = try { server!!.accept() } catch (_: Exception) { break }
+                val s = try { ss.accept() } catch (_: Exception) { break }
                 thread(isDaemon = true) {
                     try { handle(s) } catch (_: Exception) { runCatching { s.close() } }
                 }
