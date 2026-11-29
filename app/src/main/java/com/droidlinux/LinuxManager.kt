@@ -81,9 +81,11 @@ class LinuxManager(private val ctx: Context) {
         if (!tal.exists()) Os.symlink("$lib/libtalloc.so", tal.path)
         val tmpDir = File(ctx.cacheDir, "proot-tmp").apply { mkdirs() }
         val shm = File(dir(d), "tmp").apply { mkdirs() }
+        val compat = ctx.getSharedPreferences("droid", Context.MODE_PRIVATE)
+            .getBoolean("compat", false)
 
         val cmd = listOf(
-            "$lib/libproot.so", "-0", "--link2symlink",
+            "$lib/libproot.so", "-0", "--link2symlink", "--kill-on-exit",
             "-r", dir(d).path,
             "-b", "/dev", "-b", "/proc", "-b", "/sys",
             "-b", "${shm.path}:/dev/shm",
@@ -98,7 +100,8 @@ class LinuxManager(private val ctx: Context) {
         pb.environment().apply {
             put("PROOT_LOADER", "$lib/libproot-loader.so")
             put("PROOT_TMP_DIR", tmpDir.path)
-            put("PROOT_NO_SECCOMP", "1")
+            // Modo compatible (más lento): desactiva el filtro seccomp
+            if (compat) put("PROOT_NO_SECCOMP", "1")
             put("LD_LIBRARY_PATH", libDir.path + ":" + lib)
         }
         return pb.start()
