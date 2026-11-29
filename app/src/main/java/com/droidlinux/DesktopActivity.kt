@@ -101,6 +101,9 @@ class DesktopActivity : Activity() {
             setPadding(8, 8, 8, 8)
         }
         panel.addView(btn("☰ Distros") { startActivity(Intent(me, MainActivity::class.java)) })
+        panel.addView(btn("Tienda") {
+            startActivity(Intent(me, AppsActivity::class.java).putExtra("id", d.id))
+        })
         panel.addView(btn("Launcher") { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) })
         panel.addView(btn("Log") { toggleLog() })
 
@@ -201,22 +204,26 @@ class DesktopActivity : Activity() {
     }
 
     private fun runDesktop(mgr: LinuxManager, d: Distro, cfg: DistroConfig, w: Int, h: Int) {
-        bridge.start()
-        say("Iniciando ${cfg.de} (${cfg.user}) ${w}x$h...\n")
-        val script = DesktopScripts.start(w, h, DesktopCatalog.byId(cfg.de), cfg.user)
-        val proc = mgr.start(d, listOf("-c", script))
-        desktop = proc
-        thread { pump(proc) }
+        try {
+            bridge.start()
+            say("Iniciando ${cfg.de} (${cfg.user}) ${w}x$h...\n")
+            val script = DesktopScripts.start(w, h, DesktopCatalog.byId(cfg.de), cfg.user)
+            val proc = mgr.start(d, listOf("-c", script))
+            desktop = proc
+            thread { pump(proc) }
 
-        repeat(90) {
-            if (portOpen(5901)) {
-                Thread.sleep(2000)
-                runOnUiThread { showDesktop() }
-                return
+            repeat(90) {
+                if (portOpen(5901)) {
+                    Thread.sleep(2000)
+                    runOnUiThread { showDesktop() }
+                    return
+                }
+                Thread.sleep(1000)
             }
-            Thread.sleep(1000)
+            say("\nEl escritorio no abrió el puerto 5901.\n")
+        } catch (e: Exception) {
+            say("\nError: ${e.message}\n")
         }
-        say("\nEl escritorio no abrió el puerto 5901.\n")
     }
 
     private fun showDesktop() {
@@ -235,12 +242,15 @@ class DesktopActivity : Activity() {
     } catch (_: Exception) { false }
 
     private fun pump(p: Process) {
-        val r = p.inputStream.bufferedReader()
-        val buf = CharArray(2048)
-        while (true) {
-            val n = r.read(buf)
-            if (n < 0) break
-            say(String(buf, 0, n))
+        try {
+            val r = p.inputStream.bufferedReader()
+            val buf = CharArray(2048)
+            while (true) {
+                val n = r.read(buf)
+                if (n < 0) break
+                say(String(buf, 0, n))
+            }
+        } catch (_: Exception) {
         }
     }
 
