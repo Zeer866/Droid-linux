@@ -27,6 +27,10 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply { text = "Droid Linux"; textSize = 26f })
         root.addView(TextView(this).apply { text = "Toca una distro para instalar o abrir" })
         root.addView(Button(this).apply {
+            text = "Tienda de programas"
+            setOnClickListener { startActivity(Intent(this@MainActivity, AppsActivity::class.java)) }
+        })
+        root.addView(Button(this).apply {
             text = "Usar como launcher principal"
             setOnClickListener { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
         })
@@ -81,13 +85,18 @@ class MainActivity : Activity() {
         if (cfg != null) {
             AlertDialog.Builder(this)
                 .setTitle("${d.name} · ${cfg.user}")
-                .setItems(arrayOf("Terminal", "Escritorio", "Reinstalar (borra todo)")) { _, which ->
+                .setItems(
+                    arrayOf("Terminal", "Escritorio", "Tienda de programas", "Reinstalar (borra todo)")
+                ) { _, which ->
                     when (which) {
                         0 -> startActivity(
                             Intent(this, TerminalActivity::class.java).putExtra("id", d.id)
                         )
                         1 -> startActivity(
                             Intent(this, DesktopActivity::class.java).putExtra("id", d.id)
+                        )
+                        2 -> startActivity(
+                            Intent(this, AppsActivity::class.java).putExtra("id", d.id)
                         )
                         else -> openSetup(d)
                     }
