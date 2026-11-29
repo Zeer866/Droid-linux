@@ -18,6 +18,8 @@ class TerminalActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val distro = Catalog.all.first { it.id == intent.getStringExtra("id") }
+        val mgr = LinuxManager(this)
+        val cfg = mgr.config(distro)
 
         out = TextView(this).apply {
             typeface = Typeface.MONOSPACE
@@ -40,7 +42,7 @@ class TerminalActivity : Activity() {
         setContentView(root)
 
         try {
-            proc = LinuxManager(this).start(distro)
+            proc = mgr.start(distro, loginAs = cfg?.user)
         } catch (e: Exception) {
             append("Error al iniciar: ${e.message}\n")
             return
