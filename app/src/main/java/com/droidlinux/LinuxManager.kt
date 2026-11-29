@@ -97,7 +97,7 @@ class LinuxManager(private val ctx: Context) {
             put("PROOT_LOADER", "$lib/libproot-loader.so")
             put("PROOT_TMP_DIR", tmpDir.path)
             put("PROOT_NO_SECCOMP", "1")
-            put("LD_LIBRARY_PATH", libDir.path)
+            put("LD_LIBRARY_PATH", libDir.path + ":" + lib)
         }
         return pb.start()
     }
