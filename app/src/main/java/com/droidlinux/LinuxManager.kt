@@ -74,7 +74,7 @@ class LinuxManager(private val ctx: Context) {
     }
 
     /** Devuelve el proceso de la distro ya iniciado (shell dentro de proot). */
-    fun start(d: Distro): Process {
+    fun start(d: Distro, args: List<String> = emptyList()): Process {
         val lib = ctx.applicationInfo.nativeLibraryDir
         val libDir = File(ctx.filesDir, "lib").apply { mkdirs() }
         val tal = File(libDir, "libtalloc.so.2")
@@ -90,7 +90,8 @@ class LinuxManager(private val ctx: Context) {
             "HOME=/root", "TERM=xterm-256color", "LANG=C.UTF-8",
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             d.shell
-        )
+        ) + args
+
         val pb = ProcessBuilder(cmd).redirectErrorStream(true)
         pb.environment().apply {
             put("PROOT_LOADER", "$lib/libproot-loader.so")
