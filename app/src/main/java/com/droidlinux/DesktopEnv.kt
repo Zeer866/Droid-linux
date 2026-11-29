@@ -33,11 +33,11 @@ exec dbus-launch --exit-with-session sh -c 'xfsettingsd & xfwm4 --compositor=off
             false, "exec dbus-launch --exit-with-session mate-session"
         ),
         DesktopEnv(
-            "lite", "Droid Lite (Openbox)", "Más ligero · ≈ 0.25 GB",
-            "El que menos RAM y espacio gasta: Openbox, panel LXPanel y gestor de archivos. " +
+            "lite", "Droid Lite (Openbox)", "Más ligero · ≈ 0.3 GB",
+            "El que menos RAM y espacio gasta: Openbox, panel de XFCE y gestor de archivos. " +
                 "Ideal si tu teléfono va justo. Combínalo con Alpine.",
             false,
-            "exec dbus-launch --exit-with-session sh -c 'openbox & pcmanfm --desktop & lxpanel & wait'"
+            "exec dbus-launch --exit-with-session sh -c 'openbox & pcmanfm --desktop & xfce4-panel --disable-wm-check & wait'"
         )
     )
 
