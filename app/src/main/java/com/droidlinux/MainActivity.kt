@@ -3,6 +3,7 @@ package com.droidlinux
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.ArrayAdapter
@@ -10,6 +11,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var mgr: LinuxManager
@@ -24,11 +26,15 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 96, 32, 32)
         }
-        root.addView(TextView(this).apply { text = "Droid Linux"; textSize = 26f })
+        root.addView(TextView(this).apply { text = "DroidLinux"; textSize = 26f })
         root.addView(TextView(this).apply { text = "Toca una distro para instalar o abrir" })
         root.addView(Button(this).apply {
             text = "Tienda de programas"
             setOnClickListener { startActivity(Intent(this@MainActivity, AppsActivity::class.java)) }
+        })
+        root.addView(Button(this).apply {
+            text = "Abrir Termux"
+            setOnClickListener { openTermux() }
         })
         root.addView(Button(this).apply {
             text = "Usar como launcher principal"
@@ -48,6 +54,20 @@ class MainActivity : Activity() {
         setContentView(root)
 
         list.setOnItemClickListener { _, _, pos, _ -> onDistro(Catalog.all[pos]) }
+    }
+
+    private fun openTermux() {
+        val i = packageManager.getLaunchIntentForPackage("com.termux")
+        if (i != null) {
+            startActivity(i)
+        } else {
+            Toast.makeText(
+                this, "Termux no está instalado. Descárgalo desde F-Droid.", Toast.LENGTH_LONG
+            ).show()
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://f-droid.org/packages/com.termux/"))
+            )
+        }
     }
 
     private fun updateCompat() {
