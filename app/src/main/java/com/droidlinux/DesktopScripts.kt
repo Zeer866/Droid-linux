@@ -29,7 +29,7 @@ object DesktopScripts {
             "apt-get update && apt-get install -y -o APT::Sandbox::User=root firefox"
     }
 
-    /** Arranca Xvnc con el tamaño w x h (el de la pantalla del teléfono) y XFCE. */
+    /** Arranca Xvnc (w x h) y un XFCE ligero: ventanas + panel + fondo. */
     fun start(w: Int, h: Int): String = """
 export DISPLAY=:1
 export HOME=/root
@@ -38,6 +38,7 @@ export LIBGL_ALWAYS_SOFTWARE=1
 export MOZ_FAKE_NO_SANDBOX=1
 export MOZ_DISABLE_CONTENT_SANDBOX=1
 export GDK_BACKEND=x11
+export NO_AT_BRIDGE=1
 rm -rf /tmp/.X1-lock /tmp/.X11-unix
 mkdir -p /tmp/.X11-unix /tmp/runtime-root /root/.vnc /var/lib/dbus
 chmod 700 /tmp/runtime-root
@@ -51,8 +52,8 @@ cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml <<'EOF'
   </property>
 </channel>
 EOF
-Xvnc :1 -geometry ${w}x${h} -depth 24 -SecurityTypes None -rfbport 5901 -localhost -AlwaysShared &
-sleep 3
-exec dbus-launch --exit-with-session startxfce4
+Xvnc :1 -geometry ${w}x${h} -depth 16 -SecurityTypes None -rfbport 5901 -localhost -AlwaysShared -FrameRate 30 &
+sleep 2
+exec dbus-launch --exit-with-session sh -c 'xfsettingsd & xfwm4 --compositor=off & xfdesktop & xfce4-panel --disable-wm-check & wait'
 """
 }
