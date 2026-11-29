@@ -1,12 +1,22 @@
 package com.droidlinux
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.DisplayMetrics
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -18,17 +28,28 @@ import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.concurrent.thread
+import kotlin.math.abs
 
 class DesktopActivity : Activity() {
     private var desktop: Process? = null
     private lateinit var log: TextView
     private lateinit var logScroll: ScrollView
     private lateinit var web: WebView
+    private lateinit var panel: LinearLayout
+    private lateinit var autoBtn: Button
+    private lateinit var prefs: android.content.SharedPreferences
     private val bridge by lazy { VncBridge(this) }
 
+    private var autoKeyboard = true
+    private var downX = 0f
+    private var downY = 0f
+    private var downT = 0L
+    private var multiTouch = false
+
+    @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences("droid", MODE_PRIVATE)
+        prefs = getSharedPreferences("droid", MODE_PRIVATE)
         val id = intent.getStringExtra("id") ?: prefs.getString("last", null)
         val d = Catalog.all.firstOrNull { it.id == id }
         val mgr = LinuxManager(this)
@@ -38,70 +59,192 @@ class DesktopActivity : Activity() {
             return
         }
         prefs.edit().putString("last", d.id).apply()
+        autoKeyboard = prefs.getBoolean("auto_kb", true)
+
+        // Horizontal (quita esta línea si quieres que gire libremente)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        if (Build.VERSION.SDK_INT >= 28) {
+            val lp = window.attributes
+            lp.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = lp
+        }
 
         val me = this
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(Button(me).apply {
-                text = "☰ Distros"
-                setOnClickListener { startActivity(Intent(me, MainActivity::class.java)) }
-            })
-            addView(Button(me).apply {
-                text = "Launcher"
-                setOnClickListener { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
-            })
-            addView(Button(me).apply {
-                text = "Log"
-                setOnClickListener { toggleLog() }
-            })
-        }
+
         log = TextView(this).apply {
             typeface = Typeface.MONOSPACE
             textSize = 11f
             setTextColor(Color.WHITE)
+            setPadding(24, 24, 24, 24)
         }
         logScroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#222222"))
             addView(log)
         }
+
         web = WebView(this).apply {
             visibility = View.GONE
+            isFocusableInTouchMode = true
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) {
-                    // El WebView no soporta pantalla completa: ocultar ese botón
+                    // El WebView no soporta pantalla completa de noVNC: ocultar ese botón
                     view.evaluateJavascript(
                         "var b=document.getElementById('noVNC_fullscreen_button');" +
                             "if(b){b.style.display='none';}", null
                     )
                 }
             }
+            setOnTouchListener { _, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = ev.x; downY = ev.y; downT = ev.eventTime; multiTouch = false
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN -> multiTouch = true
+                    MotionEvent.ACTION_UP -> {
+                        val tap = !multiTouch &&
+                            abs(ev.x - downX) < 24 && abs(ev.y - downY) < 24 &&
+                            ev.eventTime - downT < 350
+                        if (tap && autoKeyboard) postDelayed({ showKeyboard() }, 250)
+                    }
+                }
+                false
+            }
         }
-        val frame = FrameLayout(this).apply {
-            addView(web)
-            addView(logScroll)
-        }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, 48, 0, 0)
-            addView(bar)
-            addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
-        })
 
-        thread { runDesktop(mgr, d) }
+        // Menú flotante
+        fun btn(label: String, onClick: () -> Unit) = Button(me).apply {
+            text = label
+            setOnClickListener { onClick() }
+        }
+        panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#DD222222"))
+            setPadding(8, 8, 8, 8)
+        }
+        panel.addView(btn("☰ Distros") { startActivity(Intent(me, MainActivity::class.java)) })
+        panel.addView(btn("Launcher") { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) })
+        panel.addView(btn("Log") { toggleLog() })
+        autoBtn = btn("") {
+            autoKeyboard = !autoKeyboard
+            prefs.edit().putBoolean("auto_kb", autoKeyboard).apply()
+            updateAutoText()
+        }
+        updateAutoText()
+        panel.addView(autoBtn)
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            addView(btn("⌨") { toggleKeyboard() }.apply { alpha = 0.7f })
+            addView(btn("☰") {
+                panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }.apply { alpha = 0.7f })
+        }
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            addView(row)
+            addView(panel)
+        }
+
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(web, FrameLayout.LayoutParams(-1, -1))
+            addView(logScroll, FrameLayout.LayoutParams(-1, -1))
+            addView(
+                menu,
+                FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
+            )
+        }
+        setContentView(root)
+        goImmersive()
+
+        // Al salir el teclado, reducir el área para que no tape el escritorio
+        root.viewTreeObserver.addOnGlobalLayoutListener {
+            val r = Rect()
+            root.getWindowVisibleDisplayFrame(r)
+            val full = root.rootView.height
+            val kb = full - r.bottom
+            val pad = if (kb > full * 0.15) kb else 0
+            if (root.paddingBottom != pad) root.setPadding(0, 0, 0, pad)
+        }
+
+        val (w, h) = screenGeometry()
+        thread { runDesktop(mgr, d, w, h) }
+    }
+
+    private fun updateAutoText() {
+        autoBtn.text = "Auto teclado: " + if (autoKeyboard) "ON" else "OFF"
+    }
+
+    /** Tamaño del escritorio con la misma proporción que la pantalla (horizontal). */
+    private fun screenGeometry(): Pair<Int, Int> {
+        val m = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(m)
+        var w = maxOf(m.widthPixels, m.heightPixels).toDouble()
+        var h = minOf(m.widthPixels, m.heightPixels).toDouble()
+        if (w > 1280) {
+            h = h * 1280 / w
+            w = 1280.0
+        }
+        return Pair((w.toInt() / 8) * 8, (h.toInt() / 2) * 2)
+    }
+
+    private fun goImmersive() {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = (
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            )
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) goImmersive()
+    }
+
+    private var keyboardOpen = false
+
+    private fun showKeyboard() {
+        if (web.visibility != View.VISIBLE) return
+        web.requestFocus()
+        web.evaluateJavascript(
+            "var k=document.getElementById('noVNC_keyboardinput'); if(k){k.focus();}", null
+        )
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(web, 0)
+        keyboardOpen = true
+    }
+
+    private fun hideKeyboard() {
+        web.evaluateJavascript(
+            "var k=document.getElementById('noVNC_keyboardinput'); if(k){k.blur();}", null
+        )
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(web.windowToken, 0)
+        keyboardOpen = false
+    }
+
+    private fun toggleKeyboard() {
+        if (keyboardOpen) hideKeyboard() else showKeyboard()
     }
 
     private fun toggleLog() {
-        if (logScroll.visibility == View.VISIBLE && web.visibility == View.VISIBLE) {
-            logScroll.visibility = View.GONE
-        } else {
-            logScroll.visibility = View.VISIBLE
-            logScroll.bringToFront()
-        }
+        logScroll.visibility =
+            if (logScroll.visibility == View.VISIBLE) View.GONE else View.VISIBLE
     }
 
-    private fun runDesktop(mgr: LinuxManager, d: Distro) {
+    private fun runDesktop(mgr: LinuxManager, d: Distro, w: Int, h: Int) {
         val baseMarker = File(mgr.dir(d), ".desktop_ok")
         val appsMarker = File(mgr.dir(d), ".apps_ok")
 
@@ -128,8 +271,8 @@ class DesktopActivity : Activity() {
         }
 
         bridge.start()
-        say("\nIniciando escritorio...\n")
-        val proc = mgr.start(d, listOf("-c", DesktopScripts.START))
+        say("\nIniciando escritorio ${w}x$h...\n")
+        val proc = mgr.start(d, listOf("-c", DesktopScripts.start(w, h)))
         desktop = proc
         thread { pump(proc) }
 
