@@ -1,6 +1,5 @@
 package com.droidlinux
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -13,7 +12,6 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
@@ -28,7 +26,6 @@ import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.concurrent.thread
-import kotlin.math.abs
 
 class DesktopActivity : Activity() {
     private var desktop: Process? = null
@@ -36,20 +33,12 @@ class DesktopActivity : Activity() {
     private lateinit var logScroll: ScrollView
     private lateinit var web: WebView
     private lateinit var panel: LinearLayout
-    private lateinit var autoBtn: Button
-    private lateinit var prefs: android.content.SharedPreferences
     private val bridge by lazy { VncBridge(this) }
+    private var keyboardOpen = false
 
-    private var autoKeyboard = true
-    private var downX = 0f
-    private var downY = 0f
-    private var downT = 0L
-    private var multiTouch = false
-
-    @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        prefs = getSharedPreferences("droid", MODE_PRIVATE)
+        val prefs = getSharedPreferences("droid", MODE_PRIVATE)
         val id = intent.getStringExtra("id") ?: prefs.getString("last", null)
         val d = Catalog.all.firstOrNull { it.id == id }
         val mgr = LinuxManager(this)
@@ -59,7 +48,6 @@ class DesktopActivity : Activity() {
             return
         }
         prefs.edit().putString("last", d.id).apply()
-        autoKeyboard = prefs.getBoolean("auto_kb", true)
 
         // Horizontal (quita esta línea si quieres que gire libremente)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -87,6 +75,7 @@ class DesktopActivity : Activity() {
         web = WebView(this).apply {
             visibility = View.GONE
             isFocusableInTouchMode = true
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             webViewClient = object : WebViewClient() {
@@ -97,21 +86,6 @@ class DesktopActivity : Activity() {
                             "if(b){b.style.display='none';}", null
                     )
                 }
-            }
-            setOnTouchListener { _, ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downX = ev.x; downY = ev.y; downT = ev.eventTime; multiTouch = false
-                    }
-                    MotionEvent.ACTION_POINTER_DOWN -> multiTouch = true
-                    MotionEvent.ACTION_UP -> {
-                        val tap = !multiTouch &&
-                            abs(ev.x - downX) < 24 && abs(ev.y - downY) < 24 &&
-                            ev.eventTime - downT < 350
-                        if (tap && autoKeyboard) postDelayed({ showKeyboard() }, 250)
-                    }
-                }
-                false
             }
         }
 
@@ -129,13 +103,6 @@ class DesktopActivity : Activity() {
         panel.addView(btn("☰ Distros") { startActivity(Intent(me, MainActivity::class.java)) })
         panel.addView(btn("Launcher") { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) })
         panel.addView(btn("Log") { toggleLog() })
-        autoBtn = btn("") {
-            autoKeyboard = !autoKeyboard
-            prefs.edit().putBoolean("auto_kb", autoKeyboard).apply()
-            updateAutoText()
-        }
-        updateAutoText()
-        panel.addView(autoBtn)
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -156,10 +123,7 @@ class DesktopActivity : Activity() {
             setBackgroundColor(Color.BLACK)
             addView(web, FrameLayout.LayoutParams(-1, -1))
             addView(logScroll, FrameLayout.LayoutParams(-1, -1))
-            addView(
-                menu,
-                FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
-            )
+            addView(menu, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
         }
         setContentView(root)
         goImmersive()
@@ -178,10 +142,6 @@ class DesktopActivity : Activity() {
         thread { runDesktop(mgr, d, w, h) }
     }
 
-    private fun updateAutoText() {
-        autoBtn.text = "Auto teclado: " + if (autoKeyboard) "ON" else "OFF"
-    }
-
     /** Tamaño del escritorio con la misma proporción que la pantalla (horizontal). */
     private fun screenGeometry(): Pair<Int, Int> {
         val m = DisplayMetrics()
@@ -189,9 +149,9 @@ class DesktopActivity : Activity() {
         windowManager.defaultDisplay.getRealMetrics(m)
         var w = maxOf(m.widthPixels, m.heightPixels).toDouble()
         var h = minOf(m.widthPixels, m.heightPixels).toDouble()
-        if (w > 1280) {
-            h = h * 1280 / w
-            w = 1280.0
+        if (w > 1024) {
+            h = h * 1024 / w
+            w = 1024.0
         }
         return Pair((w.toInt() / 8) * 8, (h.toInt() / 2) * 2)
     }
@@ -212,8 +172,6 @@ class DesktopActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) goImmersive()
     }
-
-    private var keyboardOpen = false
 
     private fun showKeyboard() {
         if (web.visibility != View.VISIBLE) return
@@ -278,7 +236,7 @@ class DesktopActivity : Activity() {
 
         repeat(90) {
             if (portOpen(5901)) {
-                Thread.sleep(3000)
+                Thread.sleep(2000)
                 runOnUiThread { showDesktop() }
                 return
             }
@@ -292,6 +250,7 @@ class DesktopActivity : Activity() {
         logScroll.visibility = View.GONE
         web.loadUrl(
             "http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale" +
+                "&quality=5&compression=1" +
                 "&host=127.0.0.1&port=6080&path=websockify"
         )
     }
