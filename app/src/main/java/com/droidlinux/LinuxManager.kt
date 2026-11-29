@@ -80,11 +80,13 @@ class LinuxManager(private val ctx: Context) {
         val tal = File(libDir, "libtalloc.so.2")
         if (!tal.exists()) Os.symlink("$lib/libtalloc.so", tal.path)
         val tmpDir = File(ctx.cacheDir, "proot-tmp").apply { mkdirs() }
+        val shm = File(dir(d), "tmp").apply { mkdirs() }
 
         val cmd = listOf(
             "$lib/libproot.so", "-0", "--link2symlink",
             "-r", dir(d).path,
             "-b", "/dev", "-b", "/proc", "-b", "/sys",
+            "-b", "${shm.path}:/dev/shm",
             "-w", "/root",
             "/usr/bin/env", "-i",
             "HOME=/root", "TERM=xterm-256color", "LANG=C.UTF-8",
