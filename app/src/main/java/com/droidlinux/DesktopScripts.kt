@@ -2,7 +2,7 @@ package com.droidlinux
 
 object DesktopScripts {
 
-    /** Escritorio elegido + VNC + sudo. */
+    /** Escritorio elegido + VNC + sudo. `distro` es la familia: "alpine" o "ubuntu". */
     fun install(distro: String, de: DesktopEnv): String {
         if (distro == "alpine") {
             val pk = when (de.id) {
@@ -39,9 +39,14 @@ object DesktopScripts {
             " && chmod 440 /etc/sudoers.d/droid"
     }
 
-    /** Aplicaciones: Firefox y editor de texto. */
-    fun apps(id: String): String = when (id) {
-        "alpine" -> "apk update && apk add firefox mousepad"
+    /**
+     * Aplicaciones iniciales. Con preset=true (DroidLinux) instala Firefox,
+     * Geany (editor de código) y nano.
+     */
+    fun apps(id: String, preset: Boolean = false): String = when (id) {
+        "alpine" ->
+            if (preset) "apk update && apk add firefox geany nano"
+            else "apk update && apk add firefox mousepad"
         else ->
             "export DEBIAN_FRONTEND=noninteractive; " +
             "apt-get update && apt-get install -y -o APT::Sandbox::User=root " +
