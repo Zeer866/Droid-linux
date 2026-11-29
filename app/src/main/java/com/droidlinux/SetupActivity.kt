@@ -23,7 +23,7 @@ class SetupActivity : Activity() {
 
     private var step = 1
     private var distro: Distro = Catalog.all[0]
-    private var de: DesktopEnv = DesktopCatalog.all[0]
+    private var de: DesktopEnv = DesktopCatalog.byId("lite")
     private var user = ""
     private var pass = ""
     private var installing = false
@@ -54,7 +54,10 @@ class SetupActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mgr = LinuxManager(this)
-        Catalog.all.firstOrNull { it.id == intent.getStringExtra("id") }?.let { distro = it }
+        Catalog.all.firstOrNull { it.id == intent.getStringExtra("id") }?.let {
+            distro = it
+            de = if (it.preset) DesktopCatalog.byId("lite") else DesktopCatalog.all[0]
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -196,23 +199,42 @@ class SetupActivity : Activity() {
 
     private fun renderDistros() {
         val descs = mapOf(
-            "alpine" to "Muy ligera y rápida. Ideal para teléfonos.",
+            "droidlinux" to "Perfil listo para usar: Alpine con escritorio Droid Lite, " +
+                "Firefox, editor de código (Geany) y terminal. Lo más ligero.",
+            "alpine" to "Muy ligera y rápida. Tú eliges el escritorio.",
             "ubuntu" to "Más compatible con programas, pero más pesada."
         )
         Catalog.all.forEach { d ->
             content.addView(
                 optionCard(
                     d.name,
-                    if (d.id == "alpine") "Recomendada" else null,
+                    if (d.id == "droidlinux") "Recomendada" else null,
                     descs[d.id] ?: "",
                     d.id == distro.id
-                ) { distro = d; render() },
+                ) {
+                    val wasPreset = distro.preset
+                    distro = d
+                    if (d.preset) de = DesktopCatalog.byId("lite")
+                    else if (wasPreset) de = DesktopCatalog.all[0]
+                    render()
+                },
                 lp()
             )
         }
     }
 
     private fun renderDesktops() {
+        if (distro.preset) {
+            val lite = DesktopCatalog.byId("lite")
+            content.addView(TextView(act).apply {
+                text = "DroidLinux ya incluye su escritorio ligero."
+                textSize = 15f
+                setTextColor(Color.parseColor("#D8C8BE"))
+                setPadding(0, 0, 0, dp(12))
+            })
+            content.addView(optionCard(lite.name, lite.approx, lite.desc, true) {}, lp())
+            return
+        }
         DesktopCatalog.all.forEach { e ->
             val tag = (if (e.recommended) "Recomendado · " else "") + e.approx
             content.addView(
@@ -310,9 +332,10 @@ class SetupActivity : Activity() {
         back.visibility = View.INVISIBLE
 
         val chosenDistro = distro
-        val chosenDe = de
+        val chosenDe = if (distro.preset) DesktopCatalog.byId("lite") else de
         val chosenUser = user
         val envMap = mapOf("DL_USER" to user, "DL_PASS" to pass)
+        val base = chosenDistro.base
 
         thread {
             try {
@@ -333,13 +356,17 @@ class SetupActivity : Activity() {
                     return code == 0
                 }
 
-                if (!exec("Instalando ${chosenDe.name}", DesktopScripts.install(chosenDistro.id, chosenDe))) {
+                if (!exec("Instalando ${chosenDe.name}", DesktopScripts.install(base, chosenDe))) {
                     fail(); return@thread
                 }
-                if (!exec("Creando usuario", DesktopScripts.createUser(chosenDistro.id), envMap)) {
+                if (!exec("Creando usuario", DesktopScripts.createUser(base), envMap)) {
                     fail(); return@thread
                 }
-                exec("Instalando Firefox y editor de texto", DesktopScripts.apps(chosenDistro.id))
+                val appsLabel = if (chosenDistro.preset)
+                    "Instalando Firefox y editor de código (Geany)"
+                else
+                    "Instalando Firefox y editor de texto"
+                exec(appsLabel, DesktopScripts.apps(base, chosenDistro.preset))
 
                 mgr.writeConfig(chosenDistro, DistroConfig(chosenDe.id, chosenUser))
                 pass = ""
