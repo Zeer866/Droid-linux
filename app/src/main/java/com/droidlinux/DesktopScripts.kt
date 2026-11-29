@@ -29,7 +29,8 @@ object DesktopScripts {
             "apt-get update && apt-get install -y -o APT::Sandbox::User=root firefox"
     }
 
-    const val START = """
+    /** Arranca Xvnc con el tamaño w x h (el de la pantalla del teléfono) y XFCE. */
+    fun start(w: Int, h: Int): String = """
 export DISPLAY=:1
 export HOME=/root
 export XDG_RUNTIME_DIR=/tmp/runtime-root
@@ -50,7 +51,7 @@ cat > /root/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml <<'EOF'
   </property>
 </channel>
 EOF
-Xvnc :1 -geometry 1280x720 -depth 24 -SecurityTypes None -rfbport 5901 -localhost -AlwaysShared &
+Xvnc :1 -geometry ${w}x${h} -depth 24 -SecurityTypes None -rfbport 5901 -localhost -AlwaysShared &
 sleep 3
 exec dbus-launch --exit-with-session startxfce4
 """
