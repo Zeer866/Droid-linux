@@ -41,19 +41,24 @@ class TerminalActivity : Activity() {
         }
         setContentView(root)
 
-        try {
-            proc = mgr.start(distro, loginAs = cfg?.user)
+        val p = try {
+            mgr.start(distro, loginAs = cfg?.user)
         } catch (e: Exception) {
             append("Error al iniciar: ${e.message}\n")
             return
         }
+        proc = p
+
         thread {
-            val r = proc!!.inputStream.bufferedReader()
-            val buf = CharArray(2048)
-            while (true) {
-                val n = r.read(buf)
-                if (n < 0) break
-                append(String(buf, 0, n))
+            try {
+                val r = p.inputStream.bufferedReader()
+                val buf = CharArray(2048)
+                while (true) {
+                    val n = r.read(buf)
+                    if (n < 0) break
+                    append(String(buf, 0, n))
+                }
+            } catch (_: Exception) {
             }
             append("\n[proceso terminado]\n")
         }
@@ -61,10 +66,12 @@ class TerminalActivity : Activity() {
         input.setOnEditorActionListener { v, _, _ ->
             val cmd = v.text.toString()
             v.text = ""
+            append("\$ $cmd\n")
             thread {
                 try {
-                    proc?.outputStream?.apply { write((cmd + "\n").toByteArray()); flush() }
-                } catch (_: Exception) {}
+                    p.outputStream.apply { write((cmd + "\n").toByteArray()); flush() }
+                } catch (_: Exception) {
+                }
             }
             true
         }
