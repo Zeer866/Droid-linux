@@ -19,6 +19,8 @@
             android:name=".SetupActivity"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity android:name=".AppsActivity" />
+
         <activity
             android:name=".TerminalActivity"
             android:windowSoftInputMode="adjustResize" />
