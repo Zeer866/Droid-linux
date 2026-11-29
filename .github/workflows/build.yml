@@ -18,7 +18,7 @@ jobs:
           BASE=https://packages.termux.dev/apt/termux-main
           curl -sL $BASE/dists/stable/main/binary-aarch64/Packages -o Packages
           mkdir -p out app/src/main/jniLibs/arm64-v8a
-          for p in proot libtalloc; do
+          for p in proot libtalloc libandroid-shmem; do
             f=$(awk -v p="$p" '$1=="Package:"{n=$2} $1=="Filename:" && n==p{print $2}' Packages)
             curl -sL "$BASE/$f" -o $p.deb
             dpkg-deb -x $p.deb out
@@ -27,7 +27,10 @@ jobs:
           cp $U/bin/proot app/src/main/jniLibs/arm64-v8a/libproot.so
           cp $U/libexec/proot/loader app/src/main/jniLibs/arm64-v8a/libproot-loader.so
           cp $U/lib/libtalloc.so.2 app/src/main/jniLibs/arm64-v8a/libtalloc.so
+          cp $U/lib/libandroid-shmem.so app/src/main/jniLibs/arm64-v8a/libandroid-shmem.so
           ls -la app/src/main/jniLibs/arm64-v8a
+          echo "--- Librerías que necesita proot ---"
+          readelf -d app/src/main/jniLibs/arm64-v8a/libproot.so | grep NEEDED || true
 
       - name: Descargar noVNC
         run: |
