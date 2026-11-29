@@ -8,11 +8,29 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.net.URL
 
+data class DistroConfig(val de: String, val user: String)
+
 class LinuxManager(private val ctx: Context) {
     private val root = File(ctx.filesDir, "distros")
 
     fun dir(d: Distro) = File(root, d.id)
     fun isInstalled(d: Distro) = File(dir(d), ".installed").exists()
+
+    /** Configuración guardada al terminar el asistente (null = distro sin configurar). */
+    fun config(d: Distro): DistroConfig? {
+        val f = File(dir(d), ".droid_config")
+        if (!f.exists()) return null
+        val m = f.readLines().mapNotNull {
+            val k = it.indexOf('=')
+            if (k > 0) it.substring(0, k) to it.substring(k + 1) else null
+        }.toMap()
+        val user = m["user"] ?: return null
+        return DistroConfig(m["de"] ?: "xfce", user)
+    }
+
+    fun writeConfig(d: Distro, c: DistroConfig) {
+        File(dir(d), ".droid_config").writeText("de=${c.de}\nuser=${c.user}\n")
+    }
 
     fun install(d: Distro, progress: (String) -> Unit) {
         val target = dir(d)
@@ -33,7 +51,7 @@ class LinuxManager(private val ctx: Context) {
             writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\n")
         }
         File(target, ".installed").writeText("ok")
-        progress("Listo")
+        progress("Base instalada")
     }
 
     private fun extract(archive: File, target: File) {
@@ -73,8 +91,18 @@ class LinuxManager(private val ctx: Context) {
         }
     }
 
-    /** Devuelve el proceso de la distro ya iniciado (shell dentro de proot). */
-    fun start(d: Distro, args: List<String> = emptyList()): Process {
+    /**
+     * Inicia un shell dentro de proot.
+     * - args: argumentos para el shell (por ejemplo "-c", script)
+     * - env: variables extra dentro de la distro
+     * - loginAs: si no es null, abre una sesión de ese usuario (su -l)
+     */
+    fun start(
+        d: Distro,
+        args: List<String> = emptyList(),
+        env: Map<String, String> = emptyMap(),
+        loginAs: String? = null
+    ): Process {
         val lib = ctx.applicationInfo.nativeLibraryDir
         val libDir = File(ctx.filesDir, "lib").apply { mkdirs() }
         val tal = File(libDir, "libtalloc.so.2")
@@ -84,6 +112,12 @@ class LinuxManager(private val ctx: Context) {
         val compat = ctx.getSharedPreferences("droid", Context.MODE_PRIVATE)
             .getBoolean("compat", false)
 
+        val extraEnv = env.map { "${it.key}=${it.value}" }
+        val tail = if (loginAs != null)
+            listOf(d.shell, "-c", "exec su -l $loginAs")
+        else
+            listOf(d.shell) + args
+
         val cmd = listOf(
             "$lib/libproot.so", "-0", "--link2symlink", "--kill-on-exit",
             "-r", dir(d).path,
@@ -92,15 +126,13 @@ class LinuxManager(private val ctx: Context) {
             "-w", "/root",
             "/usr/bin/env", "-i",
             "HOME=/root", "TERM=xterm-256color", "LANG=C.UTF-8",
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-            d.shell
-        ) + args
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        ) + extraEnv + tail
 
         val pb = ProcessBuilder(cmd).redirectErrorStream(true)
         pb.environment().apply {
             put("PROOT_LOADER", "$lib/libproot-loader.so")
             put("PROOT_TMP_DIR", tmpDir.path)
-            // Modo compatible (más lento): desactiva el filtro seccomp
             if (compat) put("PROOT_NO_SECCOMP", "1")
             put("LD_LIBRARY_PATH", libDir.path + ":" + lib)
         }
